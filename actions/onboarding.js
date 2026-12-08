@@ -11,7 +11,7 @@ export async function setUserRole(formData) {
   const { userId } = await auth();
 
   if (!userId) {
-    throw new Error("Unauthorized");
+    return { success: false, error: "Unauthorized" };
   }
 
   // Find user in our database
@@ -19,12 +19,14 @@ export async function setUserRole(formData) {
     where: { clerkUserId: userId },
   });
 
-  if (!user) throw new Error("User not found in database");
+  if (!user) {
+    return { success: false, error: "User not found in database" };
+  }
 
   const role = formData.get("role");
 
   if (!role || !["PATIENT", "DOCTOR"].includes(role)) {
-    throw new Error("Invalid role selection");
+    return { success: false, error: "Invalid role selection" };
   }
 
   try {
@@ -52,7 +54,7 @@ export async function setUserRole(formData) {
 
       // Validate inputs
       if (!specialty || !experience || !credentialUrl || !description) {
-        throw new Error("All fields are required");
+        return { success: false, error: "All fields are required" };
       }
 
       await db.user.update({
@@ -74,7 +76,10 @@ export async function setUserRole(formData) {
     }
   } catch (error) {
     console.error("Failed to set user role:", error);
-    throw new Error(`Failed to update user profile: ${error.message}`);
+    return {
+      success: false,
+      error: `Failed to update user profile: ${error.message}`,
+    };
   }
 }
 

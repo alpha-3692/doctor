@@ -11,7 +11,7 @@ export async function setAvailabilitySlots(formData) {
   const { userId } = await auth();
 
   if (!userId) {
-    throw new Error("Unauthorized");
+    return { success: false, error: "Unauthorized" };
   }
 
   try {
@@ -24,7 +24,7 @@ export async function setAvailabilitySlots(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found");
+      return { success: false, error: "Doctor not found" };
     }
 
     // Get form data
@@ -33,11 +33,11 @@ export async function setAvailabilitySlots(formData) {
 
     // Validate input
     if (!startTime || !endTime) {
-      throw new Error("Start time and end time are required");
+      return { success: false, error: "Start time and end time are required" };
     }
 
-    if (startTime >= endTime) {
-      throw new Error("Start time must be before end time");
+    if (new Date(startTime) >= new Date(endTime)) {
+      return { success: false, error: "Start time must be before end time" };
     }
 
     // Check if the doctor already has slots
@@ -79,7 +79,10 @@ export async function setAvailabilitySlots(formData) {
     return { success: true, slot: newSlot };
   } catch (error) {
     console.error("Failed to set availability slots:", error);
-    throw new Error("Failed to set availability: " + error.message);
+    return {
+      success: false,
+      error: "Failed to set availability: " + error.message,
+    };
   }
 }
 
@@ -171,7 +174,7 @@ export async function cancelAppointment(formData) {
   const { userId } = await auth();
 
   if (!userId) {
-    throw new Error("Unauthorized");
+    return { success: false, error: "Unauthorized" };
   }
 
   try {
@@ -182,13 +185,13 @@ export async function cancelAppointment(formData) {
     });
 
     if (!user) {
-      throw new Error("User not found");
+      return { success: false, error: "User not found" };
     }
 
     const appointmentId = formData.get("appointmentId");
 
     if (!appointmentId) {
-      throw new Error("Appointment ID is required");
+      return { success: false, error: "Appointment ID is required" };
     }
 
     // Find the appointment with both patient and doctor details
@@ -203,12 +206,15 @@ export async function cancelAppointment(formData) {
     });
 
     if (!appointment) {
-      throw new Error("Appointment not found");
+      return { success: false, error: "Appointment not found" };
     }
 
     // Verify the user is either the doctor or the patient for this appointment
     if (appointment.doctorId !== user.id && appointment.patientId !== user.id) {
-      throw new Error("You are not authorized to cancel this appointment");
+      return {
+        success: false,
+        error: "You are not authorized to cancel this appointment",
+      };
     }
 
     // Perform cancellation in a transaction
@@ -277,7 +283,10 @@ export async function cancelAppointment(formData) {
     return { success: true };
   } catch (error) {
     console.error("Failed to cancel appointment:", error);
-    throw new Error("Failed to cancel appointment: " + error.message);
+    return {
+      success: false,
+      error: "Failed to cancel appointment: " + error.message,
+    };
   }
 }
 
@@ -288,7 +297,7 @@ export async function addAppointmentNotes(formData) {
   const { userId } = await auth();
 
   if (!userId) {
-    throw new Error("Unauthorized");
+    return { success: false, error: "Unauthorized" };
   }
 
   try {
@@ -300,14 +309,17 @@ export async function addAppointmentNotes(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found");
+      return { success: false, error: "Doctor not found" };
     }
 
     const appointmentId = formData.get("appointmentId");
     const notes = formData.get("notes");
 
     if (!appointmentId || !notes) {
-      throw new Error("Appointment ID and notes are required");
+      return {
+        success: false,
+        error: "Appointment ID and notes are required",
+      };
     }
 
     // Verify the appointment belongs to this doctor
@@ -319,7 +331,7 @@ export async function addAppointmentNotes(formData) {
     });
 
     if (!appointment) {
-      throw new Error("Appointment not found");
+      return { success: false, error: "Appointment not found" };
     }
 
     // Update the appointment notes
@@ -336,7 +348,7 @@ export async function addAppointmentNotes(formData) {
     return { success: true, appointment: updatedAppointment };
   } catch (error) {
     console.error("Failed to add appointment notes:", error);
-    throw new Error("Failed to update notes: " + error.message);
+    return { success: false, error: "Failed to update notes: " + error.message };
   }
 }
 
@@ -347,7 +359,7 @@ export async function markAppointmentCompleted(formData) {
   const { userId } = await auth();
 
   if (!userId) {
-    throw new Error("Unauthorized");
+    return { success: false, error: "Unauthorized" };
   }
 
   try {
@@ -359,13 +371,13 @@ export async function markAppointmentCompleted(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found");
+      return { success: false, error: "Doctor not found" };
     }
 
     const appointmentId = formData.get("appointmentId");
 
     if (!appointmentId) {
-      throw new Error("Appointment ID is required");
+      return { success: false, error: "Appointment ID is required" };
     }
 
     // Find the appointment
@@ -380,12 +392,18 @@ export async function markAppointmentCompleted(formData) {
     });
 
     if (!appointment) {
-      throw new Error("Appointment not found or not authorized");
+      return {
+        success: false,
+        error: "Appointment not found or not authorized",
+      };
     }
 
     // Check if appointment is currently scheduled
     if (appointment.status !== "SCHEDULED") {
-      throw new Error("Only scheduled appointments can be marked as completed");
+      return {
+        success: false,
+        error: "Only scheduled appointments can be marked as completed",
+      };
     }
 
     // Check if current time is after the appointment end time
@@ -393,9 +411,11 @@ export async function markAppointmentCompleted(formData) {
     const appointmentEndTime = new Date(appointment.endTime);
 
     if (now < appointmentEndTime) {
-      throw new Error(
-        "Cannot mark appointment as completed before the scheduled end time"
-      );
+      return {
+        success: false,
+        error:
+          "Cannot mark appointment as completed before the scheduled end time",
+      };
     }
 
     // Update the appointment status to COMPLETED
@@ -412,8 +432,9 @@ export async function markAppointmentCompleted(formData) {
     return { success: true, appointment: updatedAppointment };
   } catch (error) {
     console.error("Failed to mark appointment as completed:", error);
-    throw new Error(
-      "Failed to mark appointment as completed: " + error.message
-    );
+    return {
+      success: false,
+      error: "Failed to mark appointment as completed: " + error.message,
+    };
   }
 }

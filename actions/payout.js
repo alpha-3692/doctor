@@ -15,7 +15,7 @@ export async function requestPayout(formData) {
   const { userId } = await auth();
 
   if (!userId) {
-    throw new Error("Unauthorized");
+    return { success: false, error: "Unauthorized" };
   }
 
   try {
@@ -27,13 +27,13 @@ export async function requestPayout(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found");
+      return { success: false, error: "Doctor not found" };
     }
 
     const paypalEmail = formData.get("paypalEmail");
 
     if (!paypalEmail) {
-      throw new Error("PayPal email is required");
+      return { success: false, error: "PayPal email is required" };
     }
 
     // Check if doctor has any pending payout requests
@@ -45,20 +45,22 @@ export async function requestPayout(formData) {
     });
 
     if (existingPendingPayout) {
-      throw new Error(
-        "You already have a pending payout request. Please wait for it to be processed."
-      );
+      return {
+        success: false,
+        error:
+          "You already have a pending payout request. Please wait for it to be processed.",
+      };
     }
 
     // Get doctor's current credit balance
     const creditCount = doctor.credits;
 
     if (creditCount === 0) {
-      throw new Error("No credits available for payout");
+      return { success: false, error: "No credits available for payout" };
     }
 
     if (creditCount < 1) {
-      throw new Error("Minimum 1 credit required for payout");
+      return { success: false, error: "Minimum 1 credit required for payout" };
     }
 
     const totalAmount = creditCount * CREDIT_VALUE;
@@ -82,7 +84,10 @@ export async function requestPayout(formData) {
     return { success: true, payout };
   } catch (error) {
     console.error("Failed to request payout:", error);
-    throw new Error("Failed to request payout: " + error.message);
+    return {
+      success: false,
+      error: "Failed to request payout: " + error.message,
+    };
   }
 }
 

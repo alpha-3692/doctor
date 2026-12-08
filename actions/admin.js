@@ -82,13 +82,13 @@ export async function getVerifiedDoctors() {
  */
 export async function updateDoctorStatus(formData) {
   const isAdmin = await verifyAdmin();
-  if (!isAdmin) throw new Error("Unauthorized");
+  if (!isAdmin) return { success: false, error: "Unauthorized" };
 
   const doctorId = formData.get("doctorId");
   const status = formData.get("status");
 
   if (!doctorId || !["VERIFIED", "REJECTED"].includes(status)) {
-    throw new Error("Invalid input");
+    return { success: false, error: "Invalid input" };
   }
 
   try {
@@ -105,7 +105,10 @@ export async function updateDoctorStatus(formData) {
     return { success: true };
   } catch (error) {
     console.error("Failed to update doctor status:", error);
-    throw new Error(`Failed to update doctor status: ${error.message}`);
+    return {
+      success: false,
+      error: `Failed to update doctor status: ${error.message}`,
+    };
   }
 }
 
@@ -114,13 +117,13 @@ export async function updateDoctorStatus(formData) {
  */
 export async function updateDoctorActiveStatus(formData) {
   const isAdmin = await verifyAdmin();
-  if (!isAdmin) throw new Error("Unauthorized");
+  if (!isAdmin) return { success: false, error: "Unauthorized" };
 
   const doctorId = formData.get("doctorId");
   const suspend = formData.get("suspend") === "true";
 
   if (!doctorId) {
-    throw new Error("Doctor ID is required");
+    return { success: false, error: "Doctor ID is required" };
   }
 
   try {
@@ -139,7 +142,10 @@ export async function updateDoctorActiveStatus(formData) {
     return { success: true };
   } catch (error) {
     console.error("Failed to update doctor active status:", error);
-    throw new Error(`Failed to update doctor status: ${error.message}`);
+    return {
+      success: false,
+      error: `Failed to update doctor status: ${error.message}`,
+    };
   }
 }
 
@@ -183,12 +189,12 @@ export async function getPendingPayouts() {
  */
 export async function approvePayout(formData) {
   const isAdmin = await verifyAdmin();
-  if (!isAdmin) throw new Error("Unauthorized");
+  if (!isAdmin) return { success: false, error: "Unauthorized" };
 
   const payoutId = formData.get("payoutId");
 
   if (!payoutId) {
-    throw new Error("Payout ID is required");
+    return { success: false, error: "Payout ID is required" };
   }
 
   try {
@@ -210,12 +216,18 @@ export async function approvePayout(formData) {
     });
 
     if (!payout) {
-      throw new Error("Payout request not found or already processed");
+      return {
+        success: false,
+        error: "Payout request not found or already processed",
+      };
     }
 
     // Check if doctor has enough credits
     if (payout.doctor.credits < payout.credits) {
-      throw new Error("Doctor doesn't have enough credits for this payout");
+      return {
+        success: false,
+        error: "Doctor doesn't have enough credits for this payout",
+      };
     }
 
     // Process the payout in a transaction
@@ -258,6 +270,9 @@ export async function approvePayout(formData) {
     return { success: true };
   } catch (error) {
     console.error("Failed to approve payout:", error);
-    throw new Error(`Failed to approve payout: ${error.message}`);
+    return {
+      success: false,
+      error: `Failed to approve payout: ${error.message}`,
+    };
   }
 }

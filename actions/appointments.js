@@ -7,10 +7,49 @@ import { deductCreditsForAppointment } from "@/actions/credits";
 import { Vonage } from "@vonage/server-sdk";
 import { addDays, addMinutes, format, isBefore, endOfDay } from "date-fns";
 import { Auth } from "@vonage/auth";
+import fs from "fs";
+import path from "path";
+
+/**
+ * Normalize VONAGE_PRIVATE_KEY across local file paths and cloud/Render env var formats
+ * (handles surrounding quotes, escaped \n, CRLF, and space-collapsed single-line PEMs).
+ */
+function normalizePrivateKey(rawKey) {
+  const cleaned = rawKey.trim().replace(/^["']|["']$/g, "");
+
+  if (cleaned.includes("-----BEGIN")) {
+    const withNewlines = cleaned.replace(/\\r\\n|\\n|\r\n/g, "\n").trim();
+    const match = withNewlines.match(
+      /^(-----BEGIN [^-]+-----)([\s\S]+?)(-----END [^-]+-----)$/
+    );
+    if (match) {
+      const [, header, body, footer] = match;
+      const base64 = body.replace(/\s+/g, "");
+      const wrapped = base64.match(/.{1,64}/g)?.join("\n") || base64;
+      return `${header}\n${wrapped}\n${footer}\n`;
+    }
+    return withNewlines;
+  }
+
+  const resolvedPath = path.isAbsolute(cleaned)
+    ? cleaned
+    : path.resolve(process.cwd(), cleaned);
+
+  if (!fs.existsSync(resolvedPath)) {
+    throw new Error(
+      `Vonage private key file "${cleaned}" not found on server. Set VONAGE_PRIVATE_KEY to the full PEM key content in your environment variables.`
+    );
+  }
+
+  return fs.readFileSync(resolvedPath, "utf8");
+}
 
 // Lazily initialize Vonage Video API client so build-time module loading never fails
 function getVonageClient() {
-  const applicationId = process.env.NEXT_PUBLIC_VONAGE_APPLICATION_ID;
+  const applicationId = process.env.NEXT_PUBLIC_VONAGE_APPLICATION_ID?.trim().replace(
+    /^["']|["']$/g,
+    ""
+  );
   const rawPrivateKey = process.env.VONAGE_PRIVATE_KEY;
 
   if (!applicationId || !rawPrivateKey) {
@@ -21,8 +60,7 @@ function getVonageClient() {
 
   const credentials = new Auth({
     applicationId,
-    // Support both file paths (local dev) and inline/escaped PEM keys (Render/cloud env vars)
-    privateKey: rawPrivateKey.replace(/\\n/g, "\n"),
+    privateKey: normalizePrivateKey(rawPrivateKey),
   });
 
   return new Vonage(credentials, {});
@@ -35,7 +73,7 @@ export async function bookAppointment(formData) {
   const { userId } = await auth();
 
   if (!userId) {
-    throw new Error("Unauthorized");
+    return { success: false, error: "Unauthorized" };
   }
 
   try {
@@ -48,7 +86,7 @@ export async function bookAppointment(formData) {
     });
 
     if (!patient) {
-      throw new Error("Patient not found");
+      return { success: false, error: "Patient not found" };
     }
 
     // Parse form data
@@ -58,8 +96,15 @@ export async function bookAppointment(formData) {
     const patientDescription = formData.get("description") || null;
 
     // Validate input
-    if (!doctorId || !startTime || !endTime) {
-      throw new Error("Doctor, start time, and end time are required");
+    if (
+      !doctorId ||
+      Number.isNaN(startTime.getTime()) ||
+      Number.isNaN(endTime.getTime())
+    ) {
+      return {
+        success: false,
+        error: "Doctor, start time, and end time are required",
+      };
     }
 
     // Check if the doctor exists and is verified
@@ -72,12 +117,15 @@ export async function bookAppointment(formData) {
     });
 
     if (!doctor) {
-      throw new Error("Doctor not found or not verified");
+      return { success: false, error: "Doctor not found or not verified" };
     }
 
     // Check if the patient has enough credits (2 credits per appointment)
     if (patient.credits < 2) {
-      throw new Error("Insufficient credits to book an appointment");
+      return {
+        success: false,
+        error: "Insufficient credits to book an appointment",
+      };
     }
 
     // Check if the requested time slot is available
@@ -118,7 +166,7 @@ export async function bookAppointment(formData) {
     });
 
     if (overlappingAppointment) {
-      throw new Error("This time slot is already booked");
+      return { success: false, error: "This time slot is already booked" };
     }
 
     // Create a new Vonage Video API session
@@ -131,7 +179,7 @@ export async function bookAppointment(formData) {
     );
 
     if (!success) {
-      throw new Error(error || "Failed to deduct credits");
+      return { success: false, error: error || "Failed to deduct credits" };
     }
 
     // Create the appointment with the video session ID
@@ -151,7 +199,10 @@ export async function bookAppointment(formData) {
     return { success: true, appointment: appointment };
   } catch (error) {
     console.error("Failed to book appointment:", error);
-    throw new Error("Failed to book appointment:" + error.message);
+    return {
+      success: false,
+      error: "Failed to book appointment: " + error.message,
+    };
   }
 }
 
@@ -176,7 +227,7 @@ export async function generateVideoToken(formData) {
   const { userId } = await auth();
 
   if (!userId) {
-    throw new Error("Unauthorized");
+    return { success: false, error: "Unauthorized" };
   }
 
   try {
@@ -187,13 +238,13 @@ export async function generateVideoToken(formData) {
     });
 
     if (!user) {
-      throw new Error("User not found");
+      return { success: false, error: "User not found" };
     }
 
     const appointmentId = formData.get("appointmentId");
 
     if (!appointmentId) {
-      throw new Error("Appointment ID is required");
+      return { success: false, error: "Appointment ID is required" };
     }
 
     // Find the appointment and verify the user is part of it
@@ -204,17 +255,23 @@ export async function generateVideoToken(formData) {
     });
 
     if (!appointment) {
-      throw new Error("Appointment not found");
+      return { success: false, error: "Appointment not found" };
     }
 
     // Verify the user is either the doctor or the patient for this appointment
     if (appointment.doctorId !== user.id && appointment.patientId !== user.id) {
-      throw new Error("You are not authorized to join this call");
+      return {
+        success: false,
+        error: "You are not authorized to join this call",
+      };
     }
 
     // Verify the appointment is scheduled
     if (appointment.status !== "SCHEDULED") {
-      throw new Error("This appointment is not currently scheduled");
+      return {
+        success: false,
+        error: "This appointment is not currently scheduled",
+      };
     }
 
     // Verify the appointment is within a valid time range (e.g., starting 5 minutes before scheduled time)
@@ -223,9 +280,10 @@ export async function generateVideoToken(formData) {
     const timeDifference = (appointmentTime - now) / (1000 * 60); // difference in minutes
 
     if (timeDifference > 30) {
-      throw new Error(
-        "The call will be available 30 minutes before the scheduled time"
-      );
+      return {
+        success: false,
+        error: "The call will be available 30 minutes before the scheduled time",
+      };
     }
 
     // Generate a token for the video session
@@ -266,7 +324,10 @@ export async function generateVideoToken(formData) {
     };
   } catch (error) {
     console.error("Failed to generate video token:", error);
-    throw new Error("Failed to generate video token:" + error.message);
+    return {
+      success: false,
+      error: "Failed to generate video token: " + error.message,
+    };
   }
 }
 
